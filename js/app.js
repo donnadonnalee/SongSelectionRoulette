@@ -38,7 +38,6 @@ const dom = {
   filmStageGroup: document.getElementById('filmStageGroup'),
   rankMax: document.getElementById('rankMax'),
   titleQuery: document.getElementById('titleQuery'),
-  rhythmGenre: document.getElementById('rhythmGenre'),
   candidateCount: document.getElementById('candidateCount'),
   spinBtn: document.getElementById('spinBtn'),
 
@@ -46,10 +45,6 @@ const dom = {
   resultMeta: document.getElementById('resultMeta'),
   copyResultUrlBtn: document.getElementById('copyResultUrlBtn'),
   copyTextBtn: document.getElementById('copyTextBtn'),
-  rhythmBanner: document.getElementById('rhythmBanner'),
-  rhythmValue: document.getElementById('rhythmValue'),
-  rhythmGenreTag: document.getElementById('rhythmGenreTag'),
-  rerollRhythmBtn: document.getElementById('rerollRhythmBtn'),
   emptyState: document.getElementById('emptyState'),
   resultTableWrap: document.getElementById('resultTableWrap'),
   resultTbody: document.getElementById('resultTbody'),
@@ -58,7 +53,6 @@ const dom = {
 
 let dataset = null;
 let songById = new Map();
-let rhythmById = new Map();
 let filterDebounceTimer = null;
 
 function createDefaultFilters() {
@@ -72,7 +66,6 @@ function createDefaultFilters() {
     filmStage: '',
     rankMax: '',
     titleQuery: '',
-    rhythmGenre: 'OFF',
     candidateCount: 5,
   };
 }
@@ -81,7 +74,7 @@ let appState = {
   updatedAt: 0,
   action: 'init',
   filters: createDefaultFilters(),
-  result: null, // { timestamp, songIds: number[], rhythmId: number | null, matchedCount: number }
+  result: null, // { timestamp, songIds: number[], matchedCount: number }
 };
 
 const syncManager = new P2PSyncManager({
@@ -116,8 +109,6 @@ const syncManager = new P2PSyncManager({
       showToast('🎲 メンバーがルーレットを回しました！');
     } else if (remoteState.action === 'reroll-song') {
       showToast('🔄 メンバーが候補曲を1曲引き直しました');
-    } else if (remoteState.action === 'reroll-rhythm') {
-      showToast('🥁 メンバーがリズムフィールを引き直しました');
     } else if (remoteState.action === 'filter') {
       showToast('🎛️ 絞り込み条件が同期されました');
     }
@@ -274,17 +265,6 @@ function pickRandomItems(list, count) {
   return copy.slice(0, n);
 }
 
-function rollRhythmFeel(genre) {
-  if (!dataset || !genre || genre === 'OFF') return null;
-  const pool =
-    genre === 'anything'
-      ? dataset.rhythmFeels
-      : dataset.rhythmFeels.filter((r) => r.genre === genre);
-  if (pool.length === 0) return null;
-  const picked = pool[Math.floor(Math.random() * pool.length)];
-  return picked.id;
-}
-
 // State sync & updates
 function commitLocalState(action, broadcastNow = true) {
   appState.updatedAt = Date.now();
@@ -322,7 +302,6 @@ function readFiltersFromUI() {
     filmStage: activeFilmBtn ? activeFilmBtn.dataset.value : '',
     rankMax: dom.rankMax.value.trim(),
     titleQuery: dom.titleQuery.value,
-    rhythmGenre: dom.rhythmGenre.value,
     candidateCount: Number(dom.candidateCount.value) || 5,
   };
 }
@@ -356,7 +335,6 @@ function applyFiltersToUI(filters) {
 
   dom.rankMax.value = filters.rankMax ?? '';
   dom.titleQuery.value = filters.titleQuery ?? '';
-  dom.rhythmGenre.value = filters.rhythmGenre || 'OFF';
   dom.candidateCount.value = String(filters.candidateCount || 5);
 }
 
@@ -366,7 +344,6 @@ function renderResult(flash = false) {
   if (!res || !Array.isArray(res.songIds) || res.songIds.length === 0) {
     dom.emptyState.classList.remove('hidden');
     dom.resultTableWrap.classList.add('hidden');
-    dom.rhythmBanner.classList.add('hidden');
     dom.copyResultUrlBtn.disabled = true;
     dom.copyTextBtn.disabled = true;
     dom.resultMeta.textContent = 'まだ抽選されていません';
@@ -383,16 +360,6 @@ function renderResult(flash = false) {
       ? `（対象 ${res.matchedCount.toLocaleString()} 曲から抽出）`
       : '';
   dom.resultMeta.textContent = `${formatDateTime(res.timestamp)} ${matchedText}`;
-
-  // Rhythm feel banner
-  const rf = res.rhythmId ? rhythmById.get(res.rhythmId) : null;
-  if (rf) {
-    dom.rhythmBanner.classList.remove('hidden');
-    dom.rhythmValue.textContent = rf.feel;
-    dom.rhythmGenreTag.textContent = rf.genre;
-  } else {
-    dom.rhythmBanner.classList.add('hidden');
-  }
 
   // Table rows
   dom.resultTbody.innerHTML = '';
@@ -418,6 +385,10 @@ function renderResult(flash = false) {
         ? `<span class="rank-pill">#${song.rank}</span>`
         : `<span class="rank-none">---</span>`;
 
+    const composerCellHtml = song.composer
+      ? `<button type="button" class="composer-pick-btn" data-composer="${escapeHtml(song.composer)}" title="クリックして Composer にセット">${escapeHtml(song.composer)}</button>`
+      : '-';
+
     tr.innerHTML = `
       <td data-label="候補"><span class="idx-badge">${circled[index] || index + 1}</span></td>
       <td data-label="Song Name">
@@ -429,7 +400,7 @@ function renderResult(flash = false) {
       <td data-label="Song Book"><span class="book-tag">${escapeHtml(song.book)}</span></td>
       <td data-label="Page">${pageCellContent}</td>
       <td data-label="年">${escapeHtml(song.yearRaw || '-')}</td>
-      <td data-label="Composer">${escapeHtml(song.composer || '-')}</td>
+      <td data-label="Composer">${composerCellHtml}</td>
       <td data-label="備考">${escapeHtml(song.note || '-')}</td>
       <td data-label="Rank">${rankHtml}</td>
       <td data-label="検索 / 操作">
@@ -463,12 +434,10 @@ function spinRoulette() {
   }
 
   const picked = pickRandomItems(matched, appState.filters.candidateCount);
-  const rhythmId = rollRhythmFeel(appState.filters.rhythmGenre);
 
   appState.result = {
     timestamp: new Date().toISOString(),
     songIds: picked.map((s) => s.id),
-    rhythmId,
     matchedCount: matched.length,
   };
 
@@ -503,35 +472,37 @@ function rerollSingleSong(slotIndex) {
   renderResult(true);
 }
 
-function rerollRhythmOnly() {
-  if (!appState.result) return;
-  const genre =
-    appState.filters.rhythmGenre === 'OFF'
-      ? 'anything'
-      : appState.filters.rhythmGenre;
-  const nextRhythmId = rollRhythmFeel(genre);
-  if (!nextRhythmId) return;
+function setComposerFromResult(composerName) {
+  const name = (composerName || '').trim();
+  if (!name) return;
 
-  appState.result = {
-    ...appState.result,
-    timestamp: new Date().toISOString(),
-    rhythmId: nextRhythmId,
-  };
+  readFiltersFromUI();
+  const current = appState.filters.composers.slice();
 
-  commitLocalState('reroll-rhythm', true);
-  renderResult(false);
+  // Check if already present
+  if (current.some((c) => c.toLowerCase() === name.toLowerCase())) {
+    showToast(`「${name}」はすでに Composer に設定されています`);
+    return;
+  }
+
+  // Put in first empty slot, or replace slot 1 if all 3 are full
+  const emptyIdx = current.findIndex((c) => !c);
+  const targetIdx = emptyIdx !== -1 ? emptyIdx : 0;
+  current[targetIdx] = name;
+
+  appState.filters.composers = current;
+  applyFiltersToUI(appState.filters);
+  updateMatchCounter();
+  commitLocalState('filter', true);
+  showToast(`Composer ${targetIdx + 1} に「${name}」をセットしました`);
 }
 
 function buildResultShareUrl() {
   const url = new URL(window.location.href);
   url.searchParams.delete('room');
+  url.searchParams.delete('rf');
   if (appState.result && appState.result.songIds.length > 0) {
     url.searchParams.set('picks', appState.result.songIds.join(','));
-    if (appState.result.rhythmId) {
-      url.searchParams.set('rf', String(appState.result.rhythmId));
-    } else {
-      url.searchParams.delete('rf');
-    }
   }
   return url.toString();
 }
@@ -539,12 +510,6 @@ function buildResultShareUrl() {
 function buildResultText() {
   if (!appState.result) return '';
   const lines = ['🎷 選曲ルーレット 抽選結果'];
-  const rf = appState.result.rhythmId
-    ? rhythmById.get(appState.result.rhythmId)
-    : null;
-  if (rf) {
-    lines.push(`🎲 Rhythm Feel: ${rf.feel} (${rf.genre})`);
-  }
   appState.result.songIds.forEach((id, idx) => {
     const s = songById.get(id);
     if (!s) return;
@@ -619,14 +584,6 @@ function populateDatasetControls() {
     opt2.textContent = label;
     dom.styleTo.appendChild(opt2);
   }
-
-  // Rhythm feel genres
-  for (const g of dataset.rhythmGenres) {
-    const opt = document.createElement('option');
-    opt.value = g;
-    opt.textContent = g;
-    dom.rhythmGenre.appendChild(opt);
-  }
 }
 
 function bindEvents() {
@@ -672,11 +629,9 @@ function bindEvents() {
     });
   });
 
-  [dom.rhythmGenre, dom.candidateCount].forEach((el) => {
-    el.addEventListener('change', () => {
-      readFiltersFromUI();
-      scheduleFilterBroadcast();
-    });
+  dom.candidateCount.addEventListener('change', () => {
+    readFiltersFromUI();
+    scheduleFilterBroadcast();
   });
 
   // Film / Stage segmented buttons
@@ -706,16 +661,22 @@ function bindEvents() {
     dom.toggleFiltersBtn.setAttribute('aria-expanded', String(!collapsed));
   });
 
-  // Spin & reroll
+  // Spin & reroll / composer click
   dom.spinBtn.addEventListener('click', spinRoulette);
-  dom.rerollRhythmBtn.addEventListener('click', rerollRhythmOnly);
 
   dom.resultTbody.addEventListener('click', (e) => {
-    const btn = e.target.closest('.reroll-single-btn');
-    if (!btn) return;
-    const index = Number(btn.dataset.index);
-    if (!Number.isNaN(index)) {
-      rerollSingleSong(index);
+    const composerBtn = e.target.closest('.composer-pick-btn');
+    if (composerBtn) {
+      setComposerFromResult(composerBtn.dataset.composer);
+      return;
+    }
+
+    const rerollBtn = e.target.closest('.reroll-single-btn');
+    if (rerollBtn) {
+      const index = Number(rerollBtn.dataset.index);
+      if (!Number.isNaN(index)) {
+        rerollSingleSong(index);
+      }
     }
   });
 
@@ -769,28 +730,24 @@ async function init() {
     dataset = await res.json();
 
     songById = new Map(dataset.songs.map((s) => [s.id, s]));
-    rhythmById = new Map(dataset.rhythmFeels.map((r) => [r.id, r]));
 
     populateDatasetControls();
     bindEvents();
     applyFiltersToUI(appState.filters);
     updateMatchCounter();
 
-    // Restore from URL parameters (?picks=...&rf=... or ?room=...)
+    // Restore from URL parameters (?picks=... or ?room=...)
     const params = new URLSearchParams(window.location.search);
     const picksParam = params.get('picks');
-    const rfParam = params.get('rf');
     if (picksParam) {
       const ids = picksParam
         .split(',')
         .map((s) => Number(s.trim()))
         .filter((n) => songById.has(n));
       if (ids.length > 0) {
-        const rfId = rfParam && rhythmById.has(Number(rfParam)) ? Number(rfParam) : null;
         appState.result = {
           timestamp: new Date().toISOString(),
           songIds: ids,
-          rhythmId: rfId,
           matchedCount: null,
         };
         appState.updatedAt = Date.now();

@@ -552,47 +552,6 @@ select:focus {
   border-radius: 10px;
 }
 
-/* Rhythm Banner */
-.rhythm-banner {
-  margin: 16px 18px 0;
-  padding: 12px 16px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, rgba(229, 184, 105, 0.16), rgba(79, 140, 255, 0.1));
-  border: 1px solid rgba(229, 184, 105, 0.4);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.rhythm-banner-content {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.rhythm-label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.rhythm-value {
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: var(--gold-strong);
-}
-
-.rhythm-genre-tag {
-  font-size: 0.75rem;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-muted);
-}
-
 /* Empty State */
 .empty-state {
   padding: 46px 20px;
@@ -704,6 +663,26 @@ select:focus {
 
 .rank-none {
   color: var(--text-dim);
+}
+
+.composer-pick-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  padding: 3px 6px;
+  margin: -3px -6px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.composer-pick-btn:hover {
+  background: var(--gold-dim);
+  color: var(--gold-strong);
+  text-decoration: underline;
 }
 
 .action-group {
