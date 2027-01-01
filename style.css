@@ -685,6 +685,53 @@ select:focus {
   text-decoration: underline;
 }
 
+.result-table tbody tr.row-leading {
+  background: rgba(229, 184, 105, 0.08);
+}
+
+.result-table tbody tr.row-leading:hover {
+  background: rgba(229, 184, 105, 0.13);
+}
+
+.crown-badge {
+  display: inline-block;
+  margin-right: 4px;
+  font-size: 0.92rem;
+}
+
+.vote-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 58px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.vote-btn:hover {
+  border-color: var(--gold);
+  color: var(--text);
+  background: rgba(229, 184, 105, 0.1);
+}
+
+.vote-btn.voted {
+  background: var(--gold-dim);
+  border-color: var(--gold);
+  color: var(--gold-strong);
+  box-shadow: 0 0 12px rgba(229, 184, 105, 0.22);
+}
+
 .action-group {
   display: inline-flex;
   align-items: center;

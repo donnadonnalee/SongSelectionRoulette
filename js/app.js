@@ -55,6 +55,26 @@ let dataset = null;
 let songById = new Map();
 let filterDebounceTimer = null;
 
+function getOrCreateClientId() {
+  const key = 'song_roulette_client_id';
+  try {
+    let id = sessionStorage.getItem(key);
+    if (!id) {
+      id = `u_${Math.random().toString(36).slice(2, 10)}`;
+      sessionStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return `u_${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function createRoundId() {
+  return `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const myClientId = getOrCreateClientId();
+
 function createDefaultFilters() {
   return {
     songBooks: [],
@@ -94,16 +114,30 @@ const syncManager = new P2PSyncManager({
     if (!remoteState || typeof remoteState.updatedAt !== 'number') return;
     if (remoteState.updatedAt <= appState.updatedAt) return;
 
+    const prevResult = appState.result;
+    let nextResult = remoteState.result || null;
+    if (
+      nextResult &&
+      prevResult &&
+      prevResult.roundId &&
+      nextResult.roundId === prevResult.roundId
+    ) {
+      nextResult = {
+        ...nextResult,
+        votes: { ...(prevResult.votes || {}), ...(nextResult.votes || {}) },
+      };
+    }
+
     appState = {
       updatedAt: remoteState.updatedAt,
       action: remoteState.action || 'sync',
       filters: { ...createDefaultFilters(), ...(remoteState.filters || {}) },
-      result: remoteState.result || null,
+      result: nextResult,
     };
 
     applyFiltersToUI(appState.filters);
     updateMatchCounter();
-    renderResult(true);
+    renderResult(remoteState.action === 'spin' || remoteState.action === 'reroll-song');
 
     if (remoteState.action === 'spin') {
       showToast('🎲 メンバーがルーレットを回しました！');
@@ -112,6 +146,20 @@ const syncManager = new P2PSyncManager({
     } else if (remoteState.action === 'filter') {
       showToast('🎛️ 絞り込み条件が同期されました');
     }
+  },
+  onRemoteVote: (votePayload) => {
+    if (!appState.result || !votePayload) return;
+    const { roundId, clientId, songId } = votePayload;
+    if (!clientId || roundId !== appState.result.roundId) return;
+
+    const votes = { ...(appState.result.votes || {}) };
+    if (songId === null || songId === undefined) {
+      delete votes[clientId];
+    } else {
+      votes[clientId] = songId;
+    }
+    appState.result = { ...appState.result, votes };
+    renderResult(false);
   },
   getLocalState: () => appState,
 });
@@ -361,6 +409,17 @@ function renderResult(flash = false) {
       : '';
   dom.resultMeta.textContent = `${formatDateTime(res.timestamp)} ${matchedText}`;
 
+  // Tally votes
+  const votes = res.votes || {};
+  const voteCounts = new Map();
+  let maxVotes = 0;
+  for (const votedSongId of Object.values(votes)) {
+    const next = (voteCounts.get(votedSongId) || 0) + 1;
+    voteCounts.set(votedSongId, next);
+    if (next > maxVotes) maxVotes = next;
+  }
+  const myVotedSongId = votes[myClientId] ?? null;
+
   // Table rows
   dom.resultTbody.innerHTML = '';
   const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
@@ -369,8 +428,13 @@ function renderResult(flash = false) {
     const song = songById.get(id);
     if (!song) return;
 
+    const count = voteCounts.get(id) || 0;
+    const isLeading = maxVotes > 0 && count === maxVotes;
+    const isMyVote = myVotedSongId === id;
+
     const tr = document.createElement('tr');
     if (flash) tr.classList.add('row-flash');
+    if (isLeading) tr.classList.add('row-leading');
 
     const sheetUrl = `https://www.google.com/search?q=${encodeURIComponent(`${song.title} sheet`)}&tbm=isch`;
     const videoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(song.title)}`;
@@ -389,11 +453,13 @@ function renderResult(flash = false) {
       ? `<button type="button" class="composer-pick-btn" data-composer="${escapeHtml(song.composer)}" title="クリックして Composer にセット">${escapeHtml(song.composer)}</button>`
       : '-';
 
+    const crownHtml = isLeading ? `<span class="crown-badge" title="最多得票">👑</span>` : '';
+
     tr.innerHTML = `
       <td data-label="候補"><span class="idx-badge">${circled[index] || index + 1}</span></td>
       <td data-label="Song Name">
         <div>
-          <div class="song-title-main">${escapeHtml(song.title)}</div>
+          <div class="song-title-main">${crownHtml}${escapeHtml(song.title)}</div>
           ${song.jpTitle ? `<div class="song-title-jp">${escapeHtml(song.jpTitle)}</div>` : ''}
         </div>
       </td>
@@ -403,6 +469,11 @@ function renderResult(flash = false) {
       <td data-label="Composer">${composerCellHtml}</td>
       <td data-label="備考">${escapeHtml(song.note || '-')}</td>
       <td data-label="Rank">${rankHtml}</td>
+      <td data-label="投票">
+        <button type="button" class="vote-btn${isMyVote ? ' voted' : ''}" data-song-id="${id}" title="${isMyVote ? 'クリックして投票を取り消す' : 'この曲に投票する（1人1票）'}">
+          <span>👍</span><span>${count}</span>
+        </button>
+      </td>
       <td data-label="検索 / 操作">
         <div class="action-group">
           <a class="icon-btn" href="${sheetUrl}" target="_blank" rel="noopener noreferrer" title="楽譜検索 (Google画像)">🔎</a>
@@ -436,9 +507,11 @@ function spinRoulette() {
   const picked = pickRandomItems(matched, appState.filters.candidateCount);
 
   appState.result = {
+    roundId: createRoundId(),
     timestamp: new Date().toISOString(),
     songIds: picked.map((s) => s.id),
     matchedCount: matched.length,
+    votes: {},
   };
 
   commitLocalState('spin', true);
@@ -457,19 +530,57 @@ function rerollSingleSong(slotIndex) {
     return;
   }
 
+  const oldSongId = appState.result.songIds[slotIndex];
   const nextSong = candidates[Math.floor(Math.random() * candidates.length)];
   const nextIds = appState.result.songIds.slice();
   nextIds[slotIndex] = nextSong.id;
 
+  // Clear votes only for the replaced song
+  const nextVotes = {};
+  for (const [cid, sid] of Object.entries(appState.result.votes || {})) {
+    if (sid !== oldSongId) {
+      nextVotes[cid] = sid;
+    }
+  }
+
   appState.result = {
     ...appState.result,
+    roundId: appState.result.roundId || createRoundId(),
     timestamp: new Date().toISOString(),
     songIds: nextIds,
     matchedCount: matched.length,
+    votes: nextVotes,
   };
 
   commitLocalState('reroll-song', true);
   renderResult(true);
+}
+
+function toggleVote(songId) {
+  if (!appState.result) return;
+  if (!appState.result.roundId) {
+    appState.result.roundId = createRoundId();
+  }
+  const votes = { ...(appState.result.votes || {}) };
+  const currentVote = votes[myClientId] ?? null;
+  const nextSongId = currentVote === songId ? null : songId;
+
+  if (nextSongId === null) {
+    delete votes[myClientId];
+  } else {
+    votes[myClientId] = nextSongId;
+  }
+
+  appState.result = { ...appState.result, votes };
+  renderResult(false);
+
+  if (syncManager.isConnected) {
+    syncManager.broadcastVote({
+      roundId: appState.result.roundId,
+      clientId: myClientId,
+      songId: nextSongId,
+    });
+  }
 }
 
 function setComposerFromResult(composerName) {
@@ -665,6 +776,15 @@ function bindEvents() {
   dom.spinBtn.addEventListener('click', spinRoulette);
 
   dom.resultTbody.addEventListener('click', (e) => {
+    const voteBtn = e.target.closest('.vote-btn');
+    if (voteBtn) {
+      const songId = Number(voteBtn.dataset.songId);
+      if (!Number.isNaN(songId)) {
+        toggleVote(songId);
+      }
+      return;
+    }
+
     const composerBtn = e.target.closest('.composer-pick-btn');
     if (composerBtn) {
       setComposerFromResult(composerBtn.dataset.composer);
@@ -746,9 +866,11 @@ async function init() {
         .filter((n) => songById.has(n));
       if (ids.length > 0) {
         appState.result = {
+          roundId: createRoundId(),
           timestamp: new Date().toISOString(),
           songIds: ids,
           matchedCount: null,
+          votes: {},
         };
         appState.updatedAt = Date.now();
         renderResult(false);
