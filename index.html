@@ -171,6 +171,14 @@
                 <option value="10">10曲</option>
               </select>
             </div>
+            <label class="checkbox-option hidden" id="excludeSetlistLabel">
+              <input type="checkbox" id="excludeSetlist" checked />
+              <span>セットリスト内の曲はルーレットから除外する</span>
+            </label>
+            <label class="checkbox-option hidden" id="excludeSetlistLabel">
+              <input type="checkbox" id="excludeSetlist" checked />
+              <span>セットリスト内の曲はルーレットから除外する</span>
+            </label>
           </div>
         </div>
 
@@ -223,6 +231,80 @@
             <tbody id="resultTbody"></tbody>
           </table>
         </div>
+      </section>
+
+      <!-- Setlist & Request Section (shown only in sync room) -->
+      <section class="card setlist-card hidden" id="setlistSection" aria-labelledby="setlistHeading">
+        <div class="card-header">
+          <div class="card-title-row">
+            <h2 id="setlistHeading">🎼 セットリスト &amp; リクエスト</h2>
+            <span class="result-meta" id="setlistMeta">0 曲</span>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="copySetlistBtn" disabled>📝 セトリコピー</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="clearSetlistBtn" disabled>🗑️ 全クリア</button>
+          </div>
+        </div>
+
+        <!-- Request Submission Form -->
+        <form class="request-form" id="requestForm">
+          <div class="request-field request-field-title">
+            <input type="text" id="reqTitle" list="songTitleDatalist" placeholder="やりたい曲名を入力（候補補完・自由入力OK）" autocomplete="off" required />
+            <datalist id="songTitleDatalist"></datalist>
+          </div>
+          <div class="request-field request-field-memo">
+            <input type="text" id="reqMemo" placeholder="Key / メモ（例: Eb, バラード）" maxlength="80" autocomplete="off" />
+          </div>
+          <div class="request-field request-field-user">
+            <input type="text" id="reqUser" placeholder="名前（任意）" maxlength="30" />
+          </div>
+          <button type="submit" class="btn btn-gold request-submit-btn">📨 リクエスト追加</button>
+        </form>
+
+        <!-- Setlist Empty State -->
+        <div class="setlist-empty" id="setlistEmpty">
+          <p>まだセットリストに曲がありません。ルーレット結果の <strong>「➕」</strong> または上のフォームからリクエストを追加できます。</p>
+        </div>
+
+        <!-- Setlist Items -->
+        <ul class="setlist-list hidden" id="setlistList"></ul>
+      </section>
+
+      <!-- Setlist & Request Section (shown only in sync room) -->
+      <section class="card setlist-card hidden" id="setlistSection" aria-labelledby="setlistHeading">
+        <div class="card-header">
+          <div class="card-title-row">
+            <h2 id="setlistHeading">🎼 セットリスト &amp; リクエスト</h2>
+            <span class="result-meta" id="setlistMeta">0 曲</span>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="copySetlistBtn" disabled>📝 セトリコピー</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="clearSetlistBtn" disabled>🗑️ 全クリア</button>
+          </div>
+        </div>
+
+        <!-- Request Submission Form -->
+        <form class="request-form" id="requestForm">
+          <div class="request-field request-field-title">
+            <input type="text" id="reqTitle" list="songTitleDatalist" placeholder="やりたい曲名を入力（候補補完・自由入力OK）" autocomplete="off" required />
+            <datalist id="songTitleDatalist"></datalist>
+          </div>
+          <div class="request-field request-field-memo">
+            <input type="text" id="reqMemo" placeholder="Key / メモ（例: Eb, バラード）" maxlength="80" autocomplete="off" />
+          </div>
+          <div class="request-field request-field-user">
+            <input type="text" id="reqUser" placeholder="名前（任意）" maxlength="30" />
+          </div>
+          <button type="submit" class="btn btn-gold request-submit-btn">📨 リクエスト追加</button>
+        </form>
+
+        <!-- Setlist Empty State -->
+        <div class="setlist-empty" id="setlistEmpty">
+          <p>まだセットリストに曲がありません。ルーレット結果の <strong>「➕」</strong> または上のフォームからリクエストを追加できます。</p>
+        </div>
+
+        <!-- Setlist Items -->
+        <ul class="setlist-list hidden" id="setlistList"></ul>
       </section>
     </main>
 

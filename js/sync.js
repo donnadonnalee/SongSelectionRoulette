@@ -36,16 +36,18 @@ export function generateRoomId() {
 }
 
 export class P2PSyncManager {
-  constructor({ onStatusChange, onRemoteState, onRemoteVote, getLocalState }) {
+  constructor({ onStatusChange, onRemoteState, onRemoteVote, onRemoteSetlist, getLocalState }) {
     this.onStatusChange = onStatusChange;
     this.onRemoteState = onRemoteState;
     this.onRemoteVote = onRemoteVote;
+    this.onRemoteSetlist = onRemoteSetlist;
     this.getLocalState = getLocalState;
 
     this.room = null;
     this.roomId = null;
     this.sendStateAction = null;
     this.sendVoteAction = null;
+    this.sendSetlistAction = null;
     this.peers = new Set();
   }
 
@@ -77,8 +79,10 @@ export class P2PSyncManager {
 
     const [sendState, getState] = room.makeAction('state');
     const [sendVote, getVote] = room.makeAction('vote');
+    const [sendSetlist, getSetlist] = room.makeAction('setlist');
     this.sendStateAction = sendState;
     this.sendVoteAction = sendVote;
+    this.sendSetlistAction = sendSetlist;
 
     room.onPeerJoin((peerId) => {
       this.peers.add(peerId);
@@ -115,6 +119,12 @@ export class P2PSyncManager {
       }
     });
 
+    getSetlist((payload, peerId) => {
+      if (payload && typeof payload === 'object' && this.onRemoteSetlist) {
+        this.onRemoteSetlist(payload, peerId);
+      }
+    });
+
     this.updateConnectedStatus();
     return normalized;
   }
@@ -137,6 +147,15 @@ export class P2PSyncManager {
     }
   }
 
+  broadcastSetlist(setlistPayload) {
+    if (!this.room || !this.sendSetlistAction) return;
+    try {
+      this.sendSetlistAction(setlistPayload);
+    } catch {
+      // Ignore if no peers are currently connected
+    }
+  }
+
   leave() {
     if (this.room) {
       try {
@@ -149,6 +168,7 @@ export class P2PSyncManager {
     this.roomId = null;
     this.sendStateAction = null;
     this.sendVoteAction = null;
+    this.sendSetlistAction = null;
     this.peers.clear();
     this.emitStatus('offline', 'ローカルモード');
   }

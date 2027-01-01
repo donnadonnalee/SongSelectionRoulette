@@ -39,6 +39,8 @@ const dom = {
   rankMax: document.getElementById('rankMax'),
   titleQuery: document.getElementById('titleQuery'),
   candidateCount: document.getElementById('candidateCount'),
+  excludeSetlistLabel: document.getElementById('excludeSetlistLabel'),
+  excludeSetlist: document.getElementById('excludeSetlist'),
   spinBtn: document.getElementById('spinBtn'),
 
   // Result UI
@@ -48,6 +50,20 @@ const dom = {
   emptyState: document.getElementById('emptyState'),
   resultTableWrap: document.getElementById('resultTableWrap'),
   resultTbody: document.getElementById('resultTbody'),
+
+  // Setlist & Request UI
+  setlistSection: document.getElementById('setlistSection'),
+  setlistMeta: document.getElementById('setlistMeta'),
+  copySetlistBtn: document.getElementById('copySetlistBtn'),
+  clearSetlistBtn: document.getElementById('clearSetlistBtn'),
+  requestForm: document.getElementById('requestForm'),
+  reqTitle: document.getElementById('reqTitle'),
+  reqMemo: document.getElementById('reqMemo'),
+  reqUser: document.getElementById('reqUser'),
+  songTitleDatalist: document.getElementById('songTitleDatalist'),
+  setlistEmpty: document.getElementById('setlistEmpty'),
+  setlistList: document.getElementById('setlistList'),
+
   toastContainer: document.getElementById('toastContainer'),
 };
 
@@ -73,6 +89,10 @@ function createRoundId() {
   return `r_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function createUid() {
+  return `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
 const myClientId = getOrCreateClientId();
 
 function createDefaultFilters() {
@@ -87,6 +107,7 @@ function createDefaultFilters() {
     rankMax: '',
     titleQuery: '',
     candidateCount: 5,
+    excludeSetlist: true,
   };
 }
 
@@ -94,20 +115,28 @@ let appState = {
   updatedAt: 0,
   action: 'init',
   filters: createDefaultFilters(),
-  result: null, // { timestamp, songIds: number[], matchedCount: number }
+  result: null, // { roundId, timestamp, songIds: number[], matchedCount: number, votes: {} }
+  setlist: [], // [{ uid, songId, title, jpTitle, book, page, composer, memo, requester, source, played, addedAt }]
 };
 
 const syncManager = new P2PSyncManager({
   onStatusChange: ({ level, text, roomId }) => {
     dom.statusDot.className = `status-dot ${level}`;
     dom.statusText.textContent = text;
-    if (roomId) {
+    const inRoom = Boolean(roomId);
+    if (inRoom) {
       dom.syncDisconnectedControls.classList.add('hidden');
       dom.syncConnectedControls.classList.remove('hidden');
       dom.roomBadge.textContent = `Room: ${roomId}`;
     } else {
       dom.syncDisconnectedControls.classList.remove('hidden');
       dom.syncConnectedControls.classList.add('hidden');
+    }
+    dom.setlistSection.classList.toggle('hidden', !inRoom);
+    dom.excludeSetlistLabel.classList.toggle('hidden', !inRoom);
+    if (dataset) {
+      updateMatchCounter();
+      renderResult(false);
     }
   },
   onRemoteState: (remoteState) => {
@@ -133,11 +162,13 @@ const syncManager = new P2PSyncManager({
       action: remoteState.action || 'sync',
       filters: { ...createDefaultFilters(), ...(remoteState.filters || {}) },
       result: nextResult,
+      setlist: Array.isArray(remoteState.setlist) ? remoteState.setlist : appState.setlist,
     };
 
     applyFiltersToUI(appState.filters);
     updateMatchCounter();
     renderResult(remoteState.action === 'spin' || remoteState.action === 'reroll-song');
+    renderSetlist();
 
     if (remoteState.action === 'spin') {
       showToast('🎲 メンバーがルーレットを回しました！');
@@ -160,6 +191,10 @@ const syncManager = new P2PSyncManager({
     }
     appState.result = { ...appState.result, votes };
     renderResult(false);
+  },
+  onRemoteSetlist: (payload) => {
+    if (!payload || !payload.type) return;
+    applySetlistAction(payload, true);
   },
   getLocalState: () => appState,
 });
@@ -245,8 +280,25 @@ function getFilteredSongs(filters = appState.filters) {
   const filmStage = filters.filmStage || '';
   const rankMax = filters.rankMax !== '' ? Number(filters.rankMax) : null;
   const titleQuery = (filters.titleQuery || '').trim().toLowerCase();
+  const excludeSetlist = syncManager.isConnected && Boolean(filters.excludeSetlist);
+
+  let excludedIds = null;
+  let excludedTitles = null;
+  if (excludeSetlist && appState.setlist.length > 0) {
+    excludedIds = new Set();
+    excludedTitles = new Set();
+    for (const item of appState.setlist) {
+      if (item.songId) excludedIds.add(item.songId);
+      if (item.title) excludedTitles.add(item.title.trim().toLowerCase());
+    }
+  }
 
   return dataset.songs.filter((song) => {
+    if (excludedIds) {
+      if (excludedIds.has(song.id) || excludedTitles.has((song.title || '').trim().toLowerCase())) {
+        return false;
+      }
+    }
     if (books.length > 0 && !books.includes(song.book)) {
       return false;
     }
@@ -351,6 +403,7 @@ function readFiltersFromUI() {
     rankMax: dom.rankMax.value.trim(),
     titleQuery: dom.titleQuery.value,
     candidateCount: Number(dom.candidateCount.value) || 5,
+    excludeSetlist: dom.excludeSetlist.checked,
   };
 }
 
@@ -384,6 +437,7 @@ function applyFiltersToUI(filters) {
   dom.rankMax.value = filters.rankMax ?? '';
   dom.titleQuery.value = filters.titleQuery ?? '';
   dom.candidateCount.value = String(filters.candidateCount || 5);
+  dom.excludeSetlist.checked = filters.excludeSetlist !== false;
 }
 
 // Rendering Results
@@ -454,6 +508,12 @@ function renderResult(flash = false) {
       : '-';
 
     const crownHtml = isLeading ? `<span class="crown-badge" title="最多得票">👑</span>` : '';
+    const alreadyInSetlist = appState.setlist.some(
+      (item) => item.songId === id || item.title.trim().toLowerCase() === song.title.trim().toLowerCase()
+    );
+    const addSetlistBtnHtml = syncManager.isConnected
+      ? `<button type="button" class="icon-btn add-setlist-btn${alreadyInSetlist ? ' in-setlist' : ''}" data-song-id="${id}" title="${alreadyInSetlist ? 'セットリスト追加済み（もう一度押すと重複追加）' : 'セットリストに追加'}">${alreadyInSetlist ? '✔' : '➕'}</button>`
+      : '';
 
     tr.innerHTML = `
       <td data-label="候補"><span class="idx-badge">${circled[index] || index + 1}</span></td>
@@ -476,6 +536,7 @@ function renderResult(flash = false) {
       </td>
       <td data-label="検索 / 操作">
         <div class="action-group">
+          ${addSetlistBtnHtml}
           <a class="icon-btn" href="${sheetUrl}" target="_blank" rel="noopener noreferrer" title="楽譜検索 (Google画像)">🔎</a>
           <a class="icon-btn" href="${videoUrl}" target="_blank" rel="noopener noreferrer" title="動画検索 (YouTube)">🎥</a>
           <button type="button" class="icon-btn reroll-single-btn" data-index="${index}" title="この1曲だけ引き直す">🔄</button>
@@ -484,6 +545,197 @@ function renderResult(flash = false) {
     `;
     dom.resultTbody.appendChild(tr);
   });
+}
+
+function renderSetlist() {
+  const list = appState.setlist || [];
+  const playedCount = list.filter((item) => item.played).length;
+  const remaining = list.length - playedCount;
+
+  dom.setlistMeta.textContent =
+    list.length === 0
+      ? '0 曲'
+      : `未演奏 ${remaining} 曲 / 演奏済 ${playedCount} 曲（計 ${list.length} 曲）`;
+
+  dom.copySetlistBtn.disabled = list.length === 0;
+  dom.clearSetlistBtn.disabled = list.length === 0;
+
+  if (list.length === 0) {
+    dom.setlistEmpty.classList.remove('hidden');
+    dom.setlistList.classList.add('hidden');
+    dom.setlistList.innerHTML = '';
+    return;
+  }
+
+  dom.setlistEmpty.classList.add('hidden');
+  dom.setlistList.classList.remove('hidden');
+  dom.setlistList.innerHTML = '';
+
+  list.forEach((item, index) => {
+    const li = document.createElement('li');
+    li.className = `setlist-item${item.played ? ' played' : ''}`;
+
+    const sheetUrl = `https://www.google.com/search?q=${encodeURIComponent(`${item.title} sheet`)}&tbm=isch`;
+    const videoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`;
+
+    const sourceLabel = item.source === 'request'
+      ? `📩 ${item.requester ? `${item.requester}` : 'リクエスト'}`
+      : '🎲 ルーレット';
+
+    const metaParts = [];
+    if (item.book) {
+      metaParts.push(`<span>${escapeHtml(item.book)}${item.page ? ` p.${escapeHtml(item.page)}` : ''}</span>`);
+    }
+    if (item.composer) {
+      metaParts.push(`<span>${escapeHtml(item.composer)}</span>`);
+    }
+    if (item.memo) {
+      metaParts.push(`<span class="setlist-memo">📝 ${escapeHtml(item.memo)}</span>`);
+    }
+
+    li.innerHTML = `
+      <div class="setlist-item-main">
+        <button type="button" class="setlist-check-btn" data-action="toggle-played" data-uid="${escapeHtml(item.uid)}" title="${item.played ? '未演奏に戻す' : '演奏済みにする'}">${item.played ? '✔' : ''}</button>
+        <div class="setlist-info">
+          <div class="setlist-title-row">
+            <span class="setlist-order">#${index + 1}</span>
+            <span class="setlist-title">${escapeHtml(item.title)}${item.jpTitle ? ` <small style="color:var(--text-muted);font-weight:400;">(${escapeHtml(item.jpTitle)})</small>` : ''}</span>
+            <span class="source-tag${item.source === 'request' ? ' request' : ''}">${escapeHtml(sourceLabel)}</span>
+          </div>
+          ${metaParts.length > 0 ? `<div class="setlist-sub">${metaParts.join('<span>・</span>')}</div>` : ''}
+        </div>
+      </div>
+      <div class="setlist-actions">
+        <button type="button" class="icon-btn" data-action="move-up" data-uid="${escapeHtml(item.uid)}" title="上へ移動" ${index === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" class="icon-btn" data-action="move-down" data-uid="${escapeHtml(item.uid)}" title="下へ移動" ${index === list.length - 1 ? 'disabled' : ''}>↓</button>
+        <a class="icon-btn" href="${sheetUrl}" target="_blank" rel="noopener noreferrer" title="楽譜検索 (Google画像)">🔎</a>
+        <a class="icon-btn" href="${videoUrl}" target="_blank" rel="noopener noreferrer" title="動画検索 (YouTube)">🎥</a>
+        <button type="button" class="icon-btn icon-btn-danger" data-action="remove" data-uid="${escapeHtml(item.uid)}" title="セットリストから削除">✕</button>
+      </div>
+    `;
+    dom.setlistList.appendChild(li);
+  });
+}
+
+function applySetlistAction(payload, isRemote = false) {
+  const list = appState.setlist.slice();
+
+  if (payload.type === 'add' && payload.item) {
+    if (list.some((x) => x.uid === payload.item.uid)) return;
+    list.push(payload.item);
+    appState.setlist = list;
+    if (isRemote) {
+      const prefix = payload.item.source === 'request' ? '📩 リクエスト' : '🎼 セトリ追加';
+      const by = payload.item.requester ? ` (${payload.item.requester})` : '';
+      showToast(`${prefix}: 「${payload.item.title}」${by}`);
+    }
+  } else if (payload.type === 'toggle-played' && payload.uid) {
+    const idx = list.findIndex((x) => x.uid === payload.uid);
+    if (idx === -1) return;
+    list[idx] = { ...list[idx], played: Boolean(payload.played) };
+    appState.setlist = list;
+  } else if (payload.type === 'move' && payload.uid) {
+    const idx = list.findIndex((x) => x.uid === payload.uid);
+    const targetIdx = idx + (payload.delta || 0);
+    if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return;
+    [list[idx], list[targetIdx]] = [list[targetIdx], list[idx]];
+    appState.setlist = list;
+  } else if (payload.type === 'remove' && payload.uid) {
+    appState.setlist = list.filter((x) => x.uid !== payload.uid);
+  } else if (payload.type === 'clear') {
+    appState.setlist = [];
+    if (isRemote) {
+      showToast('🗑️ メンバーがセットリストをクリアしました');
+    }
+  } else {
+    return;
+  }
+
+  appState.updatedAt = Math.max(appState.updatedAt + 1, Date.now());
+  renderSetlist();
+  renderResult(false);
+  updateMatchCounter();
+
+  if (!isRemote && syncManager.isConnected) {
+    syncManager.broadcastSetlist(payload);
+  }
+}
+
+function addSongToSetlistFromRoulette(songId) {
+  const song = songById.get(songId);
+  if (!song) return;
+  const item = {
+    uid: createUid(),
+    songId: song.id,
+    title: song.title,
+    jpTitle: song.jpTitle || '',
+    book: song.book || '',
+    page: song.page || '',
+    composer: song.composer || '',
+    memo: '',
+    requester: '',
+    source: 'roulette',
+    played: false,
+    addedAt: new Date().toISOString(),
+  };
+  applySetlistAction({ type: 'add', item }, false);
+  showToast(`🎼 「${song.title}」をセットリストに追加しました`);
+}
+
+function submitRequest(e) {
+  e.preventDefault();
+  const title = dom.reqTitle.value.trim();
+  const memo = dom.reqMemo.value.trim();
+  const requester = dom.reqUser.value.trim();
+  if (!title) return;
+
+  try {
+    if (requester) localStorage.setItem('song_roulette_requester', requester);
+  } catch {
+    // Ignore storage errors
+  }
+
+  // Try matching an existing song in dataset for book/page/composer info
+  const lower = title.toLowerCase();
+  const matchedSong = dataset
+    ? dataset.songs.find((s) => s.title.toLowerCase() === lower)
+    : null;
+
+  const item = {
+    uid: createUid(),
+    songId: matchedSong ? matchedSong.id : null,
+    title: matchedSong ? matchedSong.title : title,
+    jpTitle: matchedSong ? matchedSong.jpTitle || '' : '',
+    book: matchedSong ? matchedSong.book || '' : '',
+    page: matchedSong ? matchedSong.page || '' : '',
+    composer: matchedSong ? matchedSong.composer || '' : '',
+    memo,
+    requester,
+    source: 'request',
+    played: false,
+    addedAt: new Date().toISOString(),
+  };
+
+  applySetlistAction({ type: 'add', item }, false);
+  dom.reqTitle.value = '';
+  dom.reqMemo.value = '';
+  showToast(`📩 「${item.title}」をリクエスト追加しました！`);
+}
+
+function buildSetlistText() {
+  if (!appState.setlist || appState.setlist.length === 0) return '';
+  const lines = ['🎼 セットリスト'];
+  appState.setlist.forEach((item, idx) => {
+    const check = item.played ? '✅' : '⬜';
+    const parts = [
+      `${idx + 1}. ${check} ${item.title}${item.jpTitle ? ` (${item.jpTitle})` : ''}`,
+      item.book ? `[${item.book}${item.page ? ` p.${item.page}` : ''}]` : '',
+      item.memo ? `(${item.memo})` : '',
+      item.requester ? `req: ${item.requester}` : '',
+    ].filter(Boolean);
+    lines.push(parts.join(' '));
+  });
+  return lines.join('\n');
 }
 
 function escapeHtml(str) {
@@ -682,6 +934,26 @@ function populateDatasetControls() {
   }
   dom.composerDatalist.appendChild(frag);
 
+  // Song title datalist (unique titles for request autocomplete)
+  const titleSet = new Set();
+  const titleFrag = document.createDocumentFragment();
+  for (const s of dataset.songs) {
+    if (!s.title || titleSet.has(s.title)) continue;
+    titleSet.add(s.title);
+    const opt = document.createElement('option');
+    opt.value = s.title;
+    titleFrag.appendChild(opt);
+  }
+  dom.songTitleDatalist.appendChild(titleFrag);
+
+  // Restore saved requester name
+  try {
+    const savedUser = localStorage.getItem('song_roulette_requester');
+    if (savedUser) dom.reqUser.value = savedUser;
+  } catch {
+    // Ignore storage errors
+  }
+
   // Style dropdowns
   for (const st of dataset.styles) {
     const label = `${st.name} (${st.start}～${st.end})`;
@@ -745,6 +1017,12 @@ function bindEvents() {
     scheduleFilterBroadcast();
   });
 
+  dom.excludeSetlist.addEventListener('change', () => {
+    readFiltersFromUI();
+    updateMatchCounter();
+    scheduleFilterBroadcast();
+  });
+
   // Film / Stage segmented buttons
   dom.filmStageGroup.addEventListener('click', (e) => {
     const btn = e.target.closest('.seg-btn');
@@ -776,6 +1054,15 @@ function bindEvents() {
   dom.spinBtn.addEventListener('click', spinRoulette);
 
   dom.resultTbody.addEventListener('click', (e) => {
+    const addSetlistBtn = e.target.closest('.add-setlist-btn');
+    if (addSetlistBtn) {
+      const songId = Number(addSetlistBtn.dataset.songId);
+      if (!Number.isNaN(songId)) {
+        addSongToSetlistFromRoulette(songId);
+      }
+      return;
+    }
+
     const voteBtn = e.target.closest('.vote-btn');
     if (voteBtn) {
       const songId = Number(voteBtn.dataset.songId);
@@ -807,6 +1094,42 @@ function bindEvents() {
 
   dom.copyTextBtn.addEventListener('click', () => {
     copyToClipboard(buildResultText(), '📝 抽選結果をテキストでコピーしました！');
+  });
+
+  // Setlist & Request events
+  dom.requestForm.addEventListener('submit', submitRequest);
+
+  dom.setlistList.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const uid = btn.dataset.uid;
+    if (!uid) return;
+
+    if (action === 'toggle-played') {
+      const current = appState.setlist.find((x) => x.uid === uid);
+      if (current) {
+        applySetlistAction({ type: 'toggle-played', uid, played: !current.played }, false);
+      }
+    } else if (action === 'move-up') {
+      applySetlistAction({ type: 'move', uid, delta: -1 }, false);
+    } else if (action === 'move-down') {
+      applySetlistAction({ type: 'move', uid, delta: 1 }, false);
+    } else if (action === 'remove') {
+      applySetlistAction({ type: 'remove', uid }, false);
+    }
+  });
+
+  dom.copySetlistBtn.addEventListener('click', () => {
+    copyToClipboard(buildSetlistText(), '📝 セットリストをテキストでコピーしました！');
+  });
+
+  dom.clearSetlistBtn.addEventListener('click', () => {
+    if (appState.setlist.length === 0) return;
+    if (window.confirm('セットリストをすべてクリアしますか？')) {
+      applySetlistAction({ type: 'clear' }, false);
+      showToast('🗑️ セットリストをクリアしました');
+    }
   });
 
   // Sync Room controls
@@ -855,6 +1178,7 @@ async function init() {
     bindEvents();
     applyFiltersToUI(appState.filters);
     updateMatchCounter();
+    renderSetlist();
 
     // Restore from URL parameters (?picks=... or ?room=...)
     const params = new URLSearchParams(window.location.search);
