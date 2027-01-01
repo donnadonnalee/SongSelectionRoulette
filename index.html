@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>選曲ルーレット | Jazz Song Selection Roulette</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header & Sync Bar -->
+    <header class="app-header">
+      <div class="header-brand">
+        <div class="brand-icon" aria-hidden="true">🎷</div>
+        <div>
+          <h1>選曲ルーレット</h1>
+          <p class="subtitle">Jazz Standard &amp; Real Book Selection Roulette</p>
+        </div>
+      </div>
+
+      <div class="sync-panel" id="syncPanel">
+        <div class="sync-status" id="syncStatus">
+          <span class="status-dot offline" id="statusDot"></span>
+          <span id="statusText">ローカルモード</span>
+        </div>
+        <div class="sync-controls" id="syncDisconnectedControls">
+          <button type="button" class="btn btn-gold btn-sm" id="createRoomBtn">🤝 同期ルーム作成</button>
+          <div class="room-join-group">
+            <input type="text" id="joinRoomInput" placeholder="ルームIDを入力" aria-label="ルームID" maxlength="32" />
+            <button type="button" class="btn btn-outline btn-sm" id="joinRoomBtn">参加</button>
+          </div>
+        </div>
+        <div class="sync-controls hidden" id="syncConnectedControls">
+          <span class="room-badge" id="roomBadge">Room: -</span>
+          <button type="button" class="btn btn-gold btn-sm" id="copyRoomUrlBtn">🔗 ルームURLコピー</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="leaveRoomBtn">退出</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- External Reference Links -->
+    <nav class="ref-links" aria-label="参考サイト">
+      <a href="http://www.jazzstandard.info/" target="_blank" rel="noopener noreferrer">📘 ジャズスタンダード名曲557</a>
+      <a href="http://therealbook.info/search" target="_blank" rel="noopener noreferrer">📖 Real Book Search</a>
+      <a href="https://www.jazzstandards.com/compositions/index.htm" target="_blank" rel="noopener noreferrer">🏆 Jazz Standards Ranking</a>
+    </nav>
+
+    <main class="main-content">
+      <!-- Filter Section -->
+      <section class="card filter-card" aria-labelledby="filterHeading">
+        <div class="card-header">
+          <div class="card-title-row">
+            <h2 id="filterHeading">絞り込み条件</h2>
+            <span class="match-counter" id="matchCounter">読み込み中...</span>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-ghost btn-sm" id="resetFiltersBtn">条件リセット</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="toggleFiltersBtn" aria-expanded="true">折りたたむ</button>
+          </div>
+        </div>
+
+        <div class="filter-body" id="filterBody">
+          <!-- ① Song Book -->
+          <div class="filter-group">
+            <div class="filter-label-row">
+              <label class="filter-label">① Song Book（複数選択可）</label>
+              <span class="filter-hint">未選択の場合はすべての曲集から抽出します</span>
+            </div>
+            <div class="chip-grid" id="songBookChips"></div>
+            <div class="inline-links" id="songBookLinks"></div>
+          </div>
+
+          <div class="filter-grid-2">
+            <!-- ② Composer -->
+            <div class="filter-group">
+              <div class="filter-label-row">
+                <label class="filter-label">② Composer（最大3名）</label>
+                <span class="filter-hint">未入力ですべての作曲家</span>
+              </div>
+              <div class="composer-inputs">
+                <div class="input-with-link">
+                  <input type="text" id="composer1" list="composerDatalist" placeholder="作曲家 1（例: Jerome Kern）" autocomplete="off" />
+                  <a id="composer1Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
+                </div>
+                <div class="input-with-link">
+                  <input type="text" id="composer2" list="composerDatalist" placeholder="作曲家 2" autocomplete="off" />
+                  <a id="composer2Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
+                </div>
+                <div class="input-with-link">
+                  <input type="text" id="composer3" list="composerDatalist" placeholder="作曲家 3" autocomplete="off" />
+                  <a id="composer3Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
+                </div>
+              </div>
+              <datalist id="composerDatalist"></datalist>
+            </div>
+
+            <!-- ③ Style Era & Year -->
+            <div class="filter-group">
+              <div class="filter-label-row">
+                <label class="filter-label">③ 年代（スタイル変遷 / Year）</label>
+                <span class="filter-hint">スタイルの流行期から時期を指定（スタイル指定ではありません）</span>
+              </div>
+              <div class="range-row">
+                <div class="input-with-link">
+                  <select id="styleFrom" aria-label="開始スタイル">
+                    <option value="">スタイル（始期）</option>
+                  </select>
+                  <a id="styleFromWiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
+                </div>
+                <span class="range-sep">～</span>
+                <div class="input-with-link">
+                  <select id="styleTo" aria-label="終了スタイル">
+                    <option value="">スタイル（終期）</option>
+                  </select>
+                  <a id="styleToWiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
+                </div>
+              </div>
+              <div class="range-row year-row">
+                <input type="number" id="yearFrom" placeholder="開始年（例: 1920）" min="1800" max="2100" aria-label="開始年" />
+                <span class="range-sep">～</span>
+                <input type="number" id="yearTo" placeholder="終了年（例: 1960）" min="1800" max="2100" aria-label="終了年" />
+              </div>
+            </div>
+          </div>
+
+          <div class="filter-grid-3">
+            <!-- ④ Film / Stage -->
+            <div class="filter-group">
+              <label class="filter-label">④ 映画／舞台</label>
+              <div class="segmented" id="filmStageGroup" role="radiogroup" aria-label="映画または舞台">
+                <button type="button" class="seg-btn active" data-value="">すべて</button>
+                <button type="button" class="seg-btn" data-value="映画">映画</button>
+                <button type="button" class="seg-btn" data-value="舞台">舞台</button>
+              </div>
+            </div>
+
+            <!-- ⑤ Ranking -->
+            <div class="filter-group">
+              <label class="filter-label" for="rankMax">⑤ Ranking（1～1000位以内）</label>
+              <div class="suffix-input">
+                <input type="number" id="rankMax" placeholder="指定なし" min="1" max="1000" />
+                <span>位以内</span>
+              </div>
+            </div>
+
+            <!-- ⑥ Title Query -->
+            <div class="filter-group">
+              <label class="filter-label" for="titleQuery">⑥ タイトル文字列（曲名・邦題）</label>
+              <input type="text" id="titleQuery" placeholder="例: Autumn, Blue, 枯葉" autocomplete="off" />
+            </div>
+          </div>
+
+          <!-- Options Row -->
+          <div class="options-bar">
+            <div class="option-item">
+              <label class="filter-label" for="rhythmGenre">🎲 Option: Rhythm Feel</label>
+              <select id="rhythmGenre">
+                <option value="OFF">OFF</option>
+                <option value="anything">anything（全ジャンル）</option>
+              </select>
+            </div>
+            <div class="option-item">
+              <label class="filter-label" for="candidateCount">抽出曲数</label>
+              <select id="candidateCount">
+                <option value="1">1曲</option>
+                <option value="3">3曲</option>
+                <option value="5" selected>5曲（標準）</option>
+                <option value="8">8曲</option>
+                <option value="10">10曲</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Action Bar -->
+        <div class="spin-bar">
+          <button type="button" class="btn btn-primary btn-spin" id="spinBtn" disabled>
+            <span class="spin-icon">🎲</span>
+            <span>上の条件でルーレットを回す！</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Results Section -->
+      <section class="card result-card" aria-labelledby="resultHeading">
+        <div class="card-header">
+          <div class="card-title-row">
+            <h2 id="resultHeading">抽選結果</h2>
+            <span class="result-meta" id="resultMeta">まだ抽選されていません</span>
+          </div>
+          <div class="card-header-actions">
+            <button type="button" class="btn btn-outline btn-sm" id="copyResultUrlBtn" disabled>📋 結果URLコピー</button>
+            <button type="button" class="btn btn-outline btn-sm" id="copyTextBtn" disabled>📝 テキストコピー</button>
+          </div>
+        </div>
+
+        <!-- Rhythm Feel Banner -->
+        <div class="rhythm-banner hidden" id="rhythmBanner">
+          <div class="rhythm-banner-content">
+            <span class="rhythm-label">🎲 Rhythm Feel</span>
+            <span class="rhythm-value" id="rhythmValue">-</span>
+            <span class="rhythm-genre-tag" id="rhythmGenreTag">-</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="rerollRhythmBtn" title="リズムフィールだけ引き直す">🔄 引き直し</button>
+        </div>
+
+        <!-- Empty State -->
+        <div class="empty-state" id="emptyState">
+          <div class="empty-icon">🎵</div>
+          <p>「上の条件でルーレットを回す！」を押すと、ここに候補曲が表示されます。</p>
+          <p class="empty-sub">同期ルームを作成してURLを共有すると、遠隔地のメンバーともリアルタイムで同じ画面を見られます。</p>
+        </div>
+
+        <!-- Result Table (Desktop) & Cards (Mobile) -->
+        <div class="table-wrap hidden" id="resultTableWrap">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th class="col-idx">候補</th>
+                <th class="col-title">Song Name</th>
+                <th class="col-book">Song Book</th>
+                <th class="col-page">Page</th>
+                <th class="col-year">年</th>
+                <th class="col-composer">Composer</th>
+                <th class="col-note">備考（f:映画 / s:舞台）</th>
+                <th class="col-rank">Rank</th>
+                <th class="col-actions">検索 / 操作</th>
+              </tr>
+            </thead>
+            <tbody id="resultTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer class="app-footer">
+      <p>選曲ルーレット — サーバー不要・GitHub Pages &amp; WebRTC P2P リアルタイム同期対応</p>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
+
