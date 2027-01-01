@@ -22,6 +22,9 @@ const dom = {
   filterBody: document.getElementById('filterBody'),
   songBookChips: document.getElementById('songBookChips'),
   songBookLinks: document.getElementById('songBookLinks'),
+  composerSlot1: document.getElementById('composerSlot1'),
+  composerSlot2: document.getElementById('composerSlot2'),
+  composerSlot3: document.getElementById('composerSlot3'),
   composer1: document.getElementById('composer1'),
   composer2: document.getElementById('composer2'),
   composer3: document.getElementById('composer3'),
@@ -47,12 +50,19 @@ const dom = {
   resultMeta: document.getElementById('resultMeta'),
   copyResultUrlBtn: document.getElementById('copyResultUrlBtn'),
   copyTextBtn: document.getElementById('copyTextBtn'),
+  resultGuide: document.getElementById('resultGuide'),
+  resultRoomHint: document.getElementById('resultRoomHint'),
   emptyState: document.getElementById('emptyState'),
-  resultTableWrap: document.getElementById('resultTableWrap'),
-  resultTbody: document.getElementById('resultTbody'),
+  resultList: document.getElementById('resultList'),
+  songPopover: document.getElementById('songPopover'),
 
-  // Setlist & Request UI
-  setlistSection: document.getElementById('setlistSection'),
+  // FAB & Drawer UI
+  setlistFab: document.getElementById('setlistFab'),
+  fabCount: document.getElementById('fabCount'),
+  fabUnread: document.getElementById('fabUnread'),
+  drawerBackdrop: document.getElementById('drawerBackdrop'),
+  setlistDrawer: document.getElementById('setlistDrawer'),
+  closeDrawerBtn: document.getElementById('closeDrawerBtn'),
   setlistMeta: document.getElementById('setlistMeta'),
   copySetlistBtn: document.getElementById('copySetlistBtn'),
   clearSetlistBtn: document.getElementById('clearSetlistBtn'),
@@ -64,12 +74,21 @@ const dom = {
   setlistEmpty: document.getElementById('setlistEmpty'),
   setlistList: document.getElementById('setlistList'),
 
+  // Confirm Modal UI
+  confirmModalBackdrop: document.getElementById('confirmModalBackdrop'),
+  confirmModalBody: document.getElementById('confirmModalBody'),
+  confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+  confirmAddBtn: document.getElementById('confirmAddBtn'),
+
   toastContainer: document.getElementById('toastContainer'),
 };
 
 let dataset = null;
 let songById = new Map();
 let filterDebounceTimer = null;
+let isDrawerOpen = false;
+let unreadSetlistCount = 0;
+let pendingAddSongId = null;
 
 function getOrCreateClientId() {
   const key = 'song_roulette_client_id';
@@ -131,9 +150,14 @@ const syncManager = new P2PSyncManager({
     } else {
       dom.syncDisconnectedControls.classList.remove('hidden');
       dom.syncConnectedControls.classList.add('hidden');
+      closeDrawer();
+      closeConfirmModal();
+      unreadSetlistCount = 0;
+      updateFabBadge();
     }
-    dom.setlistSection.classList.toggle('hidden', !inRoom);
+    dom.setlistFab.classList.toggle('hidden', !inRoom);
     dom.excludeSetlistLabel.classList.toggle('hidden', !inRoom);
+    dom.resultRoomHint.classList.toggle('hidden', !inRoom);
     if (dataset) {
       updateMatchCounter();
       renderResult(false);
@@ -157,13 +181,21 @@ const syncManager = new P2PSyncManager({
       };
     }
 
+    const prevSetlistLen = appState.setlist.length;
+    const nextSetlist = Array.isArray(remoteState.setlist) ? remoteState.setlist : appState.setlist;
+
     appState = {
       updatedAt: remoteState.updatedAt,
       action: remoteState.action || 'sync',
       filters: { ...createDefaultFilters(), ...(remoteState.filters || {}) },
       result: nextResult,
-      setlist: Array.isArray(remoteState.setlist) ? remoteState.setlist : appState.setlist,
+      setlist: nextSetlist,
     };
+
+    if (!isDrawerOpen && nextSetlist.length > prevSetlistLen) {
+      unreadSetlistCount += nextSetlist.length - prevSetlistLen;
+      pulseFab();
+    }
 
     applyFiltersToUI(appState.filters);
     updateMatchCounter();
@@ -253,6 +285,14 @@ function updateWikiLink(anchorEl, query) {
   }
 }
 
+function updateComposerSlotsVisibility() {
+  const c1 = dom.composer1.value.trim();
+  const c2 = dom.composer2.value.trim();
+  const c3 = dom.composer3.value.trim();
+  dom.composerSlot2.classList.toggle('hidden', !c1 && !c2 && !c3);
+  dom.composerSlot3.classList.toggle('hidden', !c2 && !c3);
+}
+
 function updateUrlQuery(paramsToSet, paramsToDelete = []) {
   const url = new URL(window.location.href);
   for (const key of paramsToDelete) {
@@ -266,6 +306,126 @@ function updateUrlQuery(paramsToSet, paramsToDelete = []) {
     }
   }
   window.history.replaceState({}, '', url.toString());
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSongInSetlist(songId, title) {
+  const norm = (title || '').trim().toLowerCase();
+  return appState.setlist.some(
+    (item) =>
+      (songId !== null && songId !== undefined && item.songId === songId) ||
+      (norm && (item.title || '').trim().toLowerCase() === norm)
+  );
+}
+
+// Drawer & FAB
+function updateFabBadge() {
+  const total = appState.setlist.length;
+  dom.fabCount.textContent = String(total);
+  if (unreadSetlistCount > 0 && !isDrawerOpen) {
+    dom.fabUnread.textContent = `+${unreadSetlistCount}`;
+    dom.fabUnread.classList.remove('hidden');
+  } else {
+    dom.fabUnread.classList.add('hidden');
+  }
+}
+
+function pulseFab() {
+  updateFabBadge();
+  dom.setlistFab.classList.remove('fab-pulse');
+  void dom.setlistFab.offsetWidth;
+  dom.setlistFab.classList.add('fab-pulse');
+}
+
+function openDrawer() {
+  isDrawerOpen = true;
+  unreadSetlistCount = 0;
+  updateFabBadge();
+  dom.drawerBackdrop.classList.remove('hidden');
+  dom.setlistDrawer.classList.remove('hidden');
+}
+
+function closeDrawer() {
+  isDrawerOpen = false;
+  dom.drawerBackdrop.classList.add('hidden');
+  dom.setlistDrawer.classList.add('hidden');
+}
+
+// Confirm Modal
+function openConfirmModal(song) {
+  pendingAddSongId = song.id;
+  dom.confirmModalBody.innerHTML = `
+    <div class="modal-song-title">${escapeHtml(song.title)}</div>
+    <div class="modal-song-meta">
+      ${song.jpTitle ? `${escapeHtml(song.jpTitle)}<br>` : ''}
+      ${escapeHtml(song.book)}${song.page ? ` p.${escapeHtml(song.page)}` : ''}
+      ${song.composer ? ` / ${escapeHtml(song.composer)}` : ''}
+    </div>
+  `;
+  dom.confirmModalBackdrop.classList.remove('hidden');
+  dom.confirmAddBtn.focus();
+}
+
+function closeConfirmModal() {
+  pendingAddSongId = null;
+  dom.confirmModalBackdrop.classList.add('hidden');
+}
+
+// Hover Detail Popover
+function showSongPopover(song, clientX, clientY) {
+  if (!song) return;
+  const rows = [
+    ['Song Book', `${song.book}${song.page ? ` (p.${song.page})` : ''}`],
+    ['Composer', song.composer || '-'],
+    ['年', song.yearRaw || '-'],
+    ['Ranking', song.rank !== null ? `#${song.rank}` : '---'],
+  ];
+  if (song.filmStage) {
+    rows.push(['分類', song.filmStage]);
+  }
+  if (song.note) {
+    rows.push(['備考', song.note]);
+  }
+
+  dom.songPopover.innerHTML = `
+    <div class="popover-title">${escapeHtml(song.title)}</div>
+    ${song.jpTitle ? `<div class="popover-jp">${escapeHtml(song.jpTitle)}</div>` : ''}
+    <div class="popover-grid">
+      ${rows.map(([k, v]) => `<span class="popover-key">${escapeHtml(k)}</span><span class="popover-val">${escapeHtml(v)}</span>`).join('')}
+    </div>
+  `;
+  dom.songPopover.classList.remove('hidden');
+  positionSongPopover(clientX, clientY);
+}
+
+function positionSongPopover(clientX, clientY) {
+  if (dom.songPopover.classList.contains('hidden')) return;
+  const pad = 16;
+  const rect = dom.songPopover.getBoundingClientRect();
+  let left = clientX + 18;
+  let top = clientY + 18;
+
+  if (left + rect.width + pad > window.innerWidth) {
+    left = Math.max(pad, clientX - rect.width - 18);
+  }
+  if (top + rect.height + pad > window.innerHeight) {
+    top = Math.max(pad, clientY - rect.height - 18);
+  }
+
+  dom.songPopover.style.left = `${left}px`;
+  dom.songPopover.style.top = `${top}px`;
+}
+
+function hideSongPopover() {
+  dom.songPopover.classList.add('hidden');
 }
 
 // Filtering
@@ -354,7 +514,6 @@ function updateSongBookLinks() {
   }
 }
 
-// Random helpers
 function pickRandomItems(list, count) {
   const copy = list.slice();
   const n = Math.min(count, copy.length);
@@ -421,6 +580,7 @@ function applyFiltersToUI(filters) {
   updateWikiLink(dom.composer1Wiki, dom.composer1.value);
   updateWikiLink(dom.composer2Wiki, dom.composer2.value);
   updateWikiLink(dom.composer3Wiki, dom.composer3.value);
+  updateComposerSlotsVisibility();
 
   dom.styleFrom.value = filters.styleFrom || '';
   dom.styleTo.value = filters.styleTo || '';
@@ -442,10 +602,12 @@ function applyFiltersToUI(filters) {
 
 // Rendering Results
 function renderResult(flash = false) {
+  hideSongPopover();
   const res = appState.result;
   if (!res || !Array.isArray(res.songIds) || res.songIds.length === 0) {
     dom.emptyState.classList.remove('hidden');
-    dom.resultTableWrap.classList.add('hidden');
+    dom.resultList.classList.add('hidden');
+    dom.resultGuide.classList.add('hidden');
     dom.copyResultUrlBtn.disabled = true;
     dom.copyTextBtn.disabled = true;
     dom.resultMeta.textContent = 'まだ抽選されていません';
@@ -453,7 +615,8 @@ function renderResult(flash = false) {
   }
 
   dom.emptyState.classList.add('hidden');
-  dom.resultTableWrap.classList.remove('hidden');
+  dom.resultList.classList.remove('hidden');
+  dom.resultGuide.classList.remove('hidden');
   dom.copyResultUrlBtn.disabled = false;
   dom.copyTextBtn.disabled = false;
 
@@ -474,9 +637,9 @@ function renderResult(flash = false) {
   }
   const myVotedSongId = votes[myClientId] ?? null;
 
-  // Table rows
-  dom.resultTbody.innerHTML = '';
+  dom.resultList.innerHTML = '';
   const circled = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', '⑩'];
+  const inRoom = syncManager.isConnected;
 
   res.songIds.forEach((id, index) => {
     const song = songById.get(id);
@@ -485,68 +648,60 @@ function renderResult(flash = false) {
     const count = voteCounts.get(id) || 0;
     const isLeading = maxVotes > 0 && count === maxVotes;
     const isMyVote = myVotedSongId === id;
+    const alreadyInSetlist = inRoom && isSongInSetlist(id, song.title);
 
-    const tr = document.createElement('tr');
-    if (flash) tr.classList.add('row-flash');
-    if (isLeading) tr.classList.add('row-leading');
+    const li = document.createElement('li');
+    li.className = 'result-item';
+    li.dataset.songId = String(id);
+    if (flash) li.classList.add('row-flash');
+    if (isLeading) li.classList.add('row-leading');
 
     const sheetUrl = `https://www.google.com/search?q=${encodeURIComponent(`${song.title} sheet`)}&tbm=isch`;
     const videoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(song.title)}`;
 
-    const pageCellContent =
+    const bookInfoHtml =
       song.book === 'ジャズスタンダード名曲557'
-        ? `<a href="http://www.jazzstandard.info/" target="_blank" rel="noopener noreferrer">Web site</a>`
-        : escapeHtml(song.page || '-');
+        ? `<a class="book-tag" href="http://www.jazzstandard.info/" target="_blank" rel="noopener noreferrer">${escapeHtml(song.book)}</a>`
+        : `<span class="book-tag">${escapeHtml(song.book)}${song.page ? ` p.${escapeHtml(song.page)}` : ''}</span>`;
 
-    const rankHtml =
-      song.rank !== null
-        ? `<span class="rank-pill">#${song.rank}</span>`
-        : `<span class="rank-none">---</span>`;
-
-    const composerCellHtml = song.composer
+    const composerHtml = song.composer
       ? `<button type="button" class="composer-pick-btn" data-composer="${escapeHtml(song.composer)}" title="クリックして Composer にセット">${escapeHtml(song.composer)}</button>`
-      : '-';
-
-    const crownHtml = isLeading ? `<span class="crown-badge" title="最多得票">👑</span>` : '';
-    const alreadyInSetlist = appState.setlist.some(
-      (item) => item.songId === id || item.title.trim().toLowerCase() === song.title.trim().toLowerCase()
-    );
-    const addSetlistBtnHtml = syncManager.isConnected
-      ? `<button type="button" class="icon-btn add-setlist-btn${alreadyInSetlist ? ' in-setlist' : ''}" data-song-id="${id}" title="${alreadyInSetlist ? 'セットリスト追加済み（もう一度押すと重複追加）' : 'セットリストに追加'}">${alreadyInSetlist ? '✔' : '➕'}</button>`
       : '';
 
-    tr.innerHTML = `
-      <td data-label="候補"><span class="idx-badge">${circled[index] || index + 1}</span></td>
-      <td data-label="Song Name">
-        <div>
-          <div class="song-title-main">${crownHtml}${escapeHtml(song.title)}</div>
-          ${song.jpTitle ? `<div class="song-title-jp">${escapeHtml(song.jpTitle)}</div>` : ''}
+    const crownHtml = isLeading ? `<span class="crown-badge" title="最多得票">👑</span>` : '';
+    const inSetlistPill = alreadyInSetlist ? `<span class="in-setlist-pill">✔ セトリ済</span>` : '';
+
+    li.innerHTML = `
+      <div class="result-item-left">
+        <span class="idx-badge">${circled[index] || index + 1}</span>
+        <div class="song-main-block">
+          <div class="song-title-line">
+            ${crownHtml}
+            <button type="button" class="song-title-trigger${inRoom ? ' clickable' : ''}" data-song-id="${id}" title="${inRoom ? 'クリックしてセットリストに追加' : ''}">${escapeHtml(song.title)}</button>
+            ${inSetlistPill}
+          </div>
+          <div class="song-sub-line">
+            ${bookInfoHtml}
+            ${composerHtml}
+          </div>
         </div>
-      </td>
-      <td data-label="Song Book"><span class="book-tag">${escapeHtml(song.book)}</span></td>
-      <td data-label="Page">${pageCellContent}</td>
-      <td data-label="年">${escapeHtml(song.yearRaw || '-')}</td>
-      <td data-label="Composer">${composerCellHtml}</td>
-      <td data-label="備考">${escapeHtml(song.note || '-')}</td>
-      <td data-label="Rank">${rankHtml}</td>
-      <td data-label="投票">
+      </div>
+      <div class="result-item-right">
         <button type="button" class="vote-btn${isMyVote ? ' voted' : ''}" data-song-id="${id}" title="${isMyVote ? 'クリックして投票を取り消す' : 'この曲に投票する（1人1票）'}">
           <span>👍</span><span>${count}</span>
         </button>
-      </td>
-      <td data-label="検索 / 操作">
         <div class="action-group">
-          ${addSetlistBtnHtml}
           <a class="icon-btn" href="${sheetUrl}" target="_blank" rel="noopener noreferrer" title="楽譜検索 (Google画像)">🔎</a>
           <a class="icon-btn" href="${videoUrl}" target="_blank" rel="noopener noreferrer" title="動画検索 (YouTube)">🎥</a>
           <button type="button" class="icon-btn reroll-single-btn" data-index="${index}" title="この1曲だけ引き直す">🔄</button>
         </div>
-      </td>
+      </div>
     `;
-    dom.resultTbody.appendChild(tr);
+    dom.resultList.appendChild(li);
   });
 }
 
+// Rendering Setlist
 function renderSetlist() {
   const list = appState.setlist || [];
   const playedCount = list.filter((item) => item.played).length;
@@ -555,10 +710,11 @@ function renderSetlist() {
   dom.setlistMeta.textContent =
     list.length === 0
       ? '0 曲'
-      : `未演奏 ${remaining} 曲 / 演奏済 ${playedCount} 曲（計 ${list.length} 曲）`;
+      : `未演奏 ${remaining} / 演奏済 ${playedCount}（計 ${list.length} 曲）`;
 
   dom.copySetlistBtn.disabled = list.length === 0;
   dom.clearSetlistBtn.disabled = list.length === 0;
+  updateFabBadge();
 
   if (list.length === 0) {
     dom.setlistEmpty.classList.remove('hidden');
@@ -579,7 +735,7 @@ function renderSetlist() {
     const videoUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(item.title)}`;
 
     const sourceLabel = item.source === 'request'
-      ? `📩 ${item.requester ? `${item.requester}` : 'リクエスト'}`
+      ? `📩 ${item.requester ? item.requester : 'リクエスト'}`
       : '🎲 ルーレット';
 
     const metaParts = [];
@@ -625,6 +781,10 @@ function applySetlistAction(payload, isRemote = false) {
     list.push(payload.item);
     appState.setlist = list;
     if (isRemote) {
+      if (!isDrawerOpen) {
+        unreadSetlistCount += 1;
+        pulseFab();
+      }
       const prefix = payload.item.source === 'request' ? '📩 リクエスト' : '🎼 セトリ追加';
       const by = payload.item.requester ? ` (${payload.item.requester})` : '';
       showToast(`${prefix}: 「${payload.item.title}」${by}`);
@@ -661,9 +821,30 @@ function applySetlistAction(payload, isRemote = false) {
   }
 }
 
-function addSongToSetlistFromRoulette(songId) {
+function requestAddSongFromRoulette(songId) {
+  if (!syncManager.isConnected) return;
   const song = songById.get(songId);
   if (!song) return;
+
+  if (isSongInSetlist(song.id, song.title)) {
+    showToast(`「${song.title}」は既に追加されています`);
+    return;
+  }
+
+  openConfirmModal(song);
+}
+
+function confirmAddSongToSetlist() {
+  if (pendingAddSongId === null) return;
+  const song = songById.get(pendingAddSongId);
+  closeConfirmModal();
+  if (!song) return;
+
+  if (isSongInSetlist(song.id, song.title)) {
+    showToast(`「${song.title}」は既に追加されています`);
+    return;
+  }
+
   const item = {
     uid: createUid(),
     songId: song.id,
@@ -695,16 +876,23 @@ function submitRequest(e) {
     // Ignore storage errors
   }
 
-  // Try matching an existing song in dataset for book/page/composer info
   const lower = title.toLowerCase();
   const matchedSong = dataset
     ? dataset.songs.find((s) => s.title.toLowerCase() === lower)
     : null;
 
+  const finalTitle = matchedSong ? matchedSong.title : title;
+  const finalSongId = matchedSong ? matchedSong.id : null;
+
+  if (isSongInSetlist(finalSongId, finalTitle)) {
+    showToast(`「${finalTitle}」は既に追加されています`);
+    return;
+  }
+
   const item = {
     uid: createUid(),
-    songId: matchedSong ? matchedSong.id : null,
-    title: matchedSong ? matchedSong.title : title,
+    songId: finalSongId,
+    title: finalTitle,
     jpTitle: matchedSong ? matchedSong.jpTitle || '' : '',
     book: matchedSong ? matchedSong.book || '' : '',
     page: matchedSong ? matchedSong.page || '' : '',
@@ -736,15 +924,6 @@ function buildSetlistText() {
     lines.push(parts.join(' '));
   });
   return lines.join('\n');
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 // Actions
@@ -787,7 +966,6 @@ function rerollSingleSong(slotIndex) {
   const nextIds = appState.result.songIds.slice();
   nextIds[slotIndex] = nextSong.id;
 
-  // Clear votes only for the replaced song
   const nextVotes = {};
   for (const [cid, sid] of Object.entries(appState.result.votes || {})) {
     if (sid !== oldSongId) {
@@ -842,13 +1020,11 @@ function setComposerFromResult(composerName) {
   readFiltersFromUI();
   const current = appState.filters.composers.slice();
 
-  // Check if already present
   if (current.some((c) => c.toLowerCase() === name.toLowerCase())) {
     showToast(`「${name}」はすでに Composer に設定されています`);
     return;
   }
 
-  // Put in first empty slot, or replace slot 1 if all 3 are full
   const emptyIdx = current.findIndex((c) => !c);
   const targetIdx = emptyIdx !== -1 ? emptyIdx : 0;
   current[targetIdx] = name;
@@ -946,7 +1122,6 @@ function populateDatasetControls() {
   }
   dom.songTitleDatalist.appendChild(titleFrag);
 
-  // Restore saved requester name
   try {
     const savedUser = localStorage.getItem('song_roulette_requester');
     if (savedUser) dom.reqUser.value = savedUser;
@@ -970,7 +1145,7 @@ function populateDatasetControls() {
 }
 
 function bindEvents() {
-  // Composer inputs
+  // Composer inputs (progressive visibility)
   [
     [dom.composer1, dom.composer1Wiki],
     [dom.composer2, dom.composer2Wiki],
@@ -978,6 +1153,7 @@ function bindEvents() {
   ].forEach(([input, link]) => {
     input.addEventListener('input', () => {
       updateWikiLink(link, input.value);
+      updateComposerSlotsVisibility();
       readFiltersFromUI();
       updateMatchCounter();
       scheduleFilterBroadcast();
@@ -1050,15 +1226,17 @@ function bindEvents() {
     dom.toggleFiltersBtn.setAttribute('aria-expanded', String(!collapsed));
   });
 
-  // Spin & reroll / composer click
+  // Spin
   dom.spinBtn.addEventListener('click', spinRoulette);
 
-  dom.resultTbody.addEventListener('click', (e) => {
-    const addSetlistBtn = e.target.closest('.add-setlist-btn');
-    if (addSetlistBtn) {
-      const songId = Number(addSetlistBtn.dataset.songId);
+  // Result list interactions
+  dom.resultList.addEventListener('click', (e) => {
+    const titleBtn = e.target.closest('.song-title-trigger.clickable');
+    if (titleBtn) {
+      const songId = Number(titleBtn.dataset.songId);
       if (!Number.isNaN(songId)) {
-        addSongToSetlistFromRoulette(songId);
+        hideSongPopover();
+        requestAddSongFromRoulette(songId);
       }
       return;
     }
@@ -1087,6 +1265,41 @@ function bindEvents() {
     }
   });
 
+  // Hover popover on result items
+  dom.resultList.addEventListener('mouseover', (e) => {
+    const item = e.target.closest('.result-item');
+    if (!item) return;
+    // Do not show popover when hovering action icons/buttons on the right
+    if (e.target.closest('.result-item-right')) {
+      hideSongPopover();
+      return;
+    }
+    const song = songById.get(Number(item.dataset.songId));
+    if (song) {
+      showSongPopover(song, e.clientX, e.clientY);
+    }
+  });
+
+  dom.resultList.addEventListener('mousemove', (e) => {
+    if (e.target.closest('.result-item-right')) {
+      hideSongPopover();
+      return;
+    }
+    const item = e.target.closest('.result-item');
+    if (!item) {
+      hideSongPopover();
+      return;
+    }
+    if (dom.songPopover.classList.contains('hidden')) {
+      const song = songById.get(Number(item.dataset.songId));
+      if (song) showSongPopover(song, e.clientX, e.clientY);
+    } else {
+      positionSongPopover(e.clientX, e.clientY);
+    }
+  });
+
+  dom.resultList.addEventListener('mouseleave', hideSongPopover);
+
   // Copy result URL & text
   dom.copyResultUrlBtn.addEventListener('click', () => {
     copyToClipboard(buildResultShareUrl(), '📋 結果URLをコピーしました！');
@@ -1094,6 +1307,29 @@ function bindEvents() {
 
   dom.copyTextBtn.addEventListener('click', () => {
     copyToClipboard(buildResultText(), '📝 抽選結果をテキストでコピーしました！');
+  });
+
+  // FAB & Drawer
+  dom.setlistFab.addEventListener('click', openDrawer);
+  dom.closeDrawerBtn.addEventListener('click', closeDrawer);
+  dom.drawerBackdrop.addEventListener('click', closeDrawer);
+
+  // Confirm modal
+  dom.confirmCancelBtn.addEventListener('click', closeConfirmModal);
+  dom.confirmAddBtn.addEventListener('click', confirmAddSongToSetlist);
+  dom.confirmModalBackdrop.addEventListener('click', (e) => {
+    if (e.target === dom.confirmModalBackdrop) closeConfirmModal();
+  });
+
+  // Escape key closes modal/drawer
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!dom.confirmModalBackdrop.classList.contains('hidden')) {
+        closeConfirmModal();
+      } else if (isDrawerOpen) {
+        closeDrawer();
+      }
+    }
   });
 
   // Setlist & Request events
@@ -1214,4 +1450,3 @@ async function init() {
 }
 
 init();
-

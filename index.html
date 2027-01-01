@@ -1,18 +1,14 @@
 <!DOCTYPE html>
 <html lang="ja">
-
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>選曲ルーレット | Jazz Song Selection Roulette</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap"
-    rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
-
 <body>
   <div class="app-shell">
     <!-- Header & Sync Bar -->
@@ -49,8 +45,7 @@
     <nav class="ref-links" aria-label="参考サイト">
       <a href="http://www.jazzstandard.info/" target="_blank" rel="noopener noreferrer">📘 ジャズスタンダード名曲557</a>
       <a href="http://therealbook.info/search" target="_blank" rel="noopener noreferrer">📖 Real Book Search</a>
-      <a href="https://www.jazzstandards.com/compositions/index.htm" target="_blank" rel="noopener noreferrer">🏆 Jazz
-        Standards Ranking</a>
+      <a href="https://www.jazzstandards.com/compositions/index.htm" target="_blank" rel="noopener noreferrer">🏆 Jazz Standards Ranking</a>
     </nav>
 
     <main class="main-content">
@@ -72,31 +67,30 @@
           <div class="filter-group">
             <div class="filter-label-row">
               <label class="filter-label">① Song Book（複数選択可）</label>
-              <span class="filter-hint">未選択の場合はすべての曲集から抽出します</span>
+              <span class="filter-hint">未選択の場合はすべての曲集から抽出</span>
             </div>
             <div class="chip-grid" id="songBookChips"></div>
             <div class="inline-links" id="songBookLinks"></div>
           </div>
 
           <div class="filter-grid-2">
-            <!-- ② Composer -->
+            <!-- ② Composer (Progressive 1 -> 2 -> 3 slots) -->
             <div class="filter-group">
               <div class="filter-label-row">
                 <label class="filter-label">② Composer（最大3名）</label>
-                <span class="filter-hint">未入力ですべての作曲家</span>
+                <span class="filter-hint">入力すると次の枠が表示されます</span>
               </div>
               <div class="composer-inputs">
-                <div class="input-with-link">
-                  <input type="text" id="composer1" list="composerDatalist" placeholder="作曲家 1（例: Jerome Kern）"
-                    autocomplete="off" />
+                <div class="input-with-link" id="composerSlot1">
+                  <input type="text" id="composer1" list="composerDatalist" placeholder="作曲家 1（例: Jerome Kern）" autocomplete="off" />
                   <a id="composer1Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
                 </div>
-                <div class="input-with-link">
-                  <input type="text" id="composer2" list="composerDatalist" placeholder="作曲家 2" autocomplete="off" />
+                <div class="input-with-link hidden" id="composerSlot2">
+                  <input type="text" id="composer2" list="composerDatalist" placeholder="作曲家 2（追加）" autocomplete="off" />
                   <a id="composer2Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
                 </div>
-                <div class="input-with-link">
-                  <input type="text" id="composer3" list="composerDatalist" placeholder="作曲家 3" autocomplete="off" />
+                <div class="input-with-link hidden" id="composerSlot3">
+                  <input type="text" id="composer3" list="composerDatalist" placeholder="作曲家 3（追加）" autocomplete="off" />
                   <a id="composer3Wiki" class="wiki-link hidden" target="_blank" rel="noopener noreferrer">📘wiki</a>
                 </div>
               </div>
@@ -107,7 +101,7 @@
             <div class="filter-group">
               <div class="filter-label-row">
                 <label class="filter-label">③ 年代（スタイル変遷 / Year）</label>
-                <span class="filter-hint">スタイルの流行期から時期を指定（スタイル指定ではありません）</span>
+                <span class="filter-hint">スタイルの流行期から時期を指定</span>
               </div>
               <div class="range-row">
                 <div class="input-with-link">
@@ -175,10 +169,6 @@
               <input type="checkbox" id="excludeSetlist" checked />
               <span>セットリスト内の曲はルーレットから除外する</span>
             </label>
-            <label class="checkbox-option hidden" id="excludeSetlistLabel">
-              <input type="checkbox" id="excludeSetlist" checked />
-              <span>セットリスト内の曲はルーレットから除外する</span>
-            </label>
           </div>
         </div>
 
@@ -204,6 +194,10 @@
           </div>
         </div>
 
+        <p class="result-guide hidden" id="resultGuide">
+          曲にカーソルを合わせると詳細が表示されます。<span id="resultRoomHint" class="hidden"> 曲名をクリックするとセットリストに追加できます。</span>
+        </p>
+
         <!-- Empty State -->
         <div class="empty-state" id="emptyState">
           <div class="empty-icon">🎵</div>
@@ -211,100 +205,8 @@
           <p class="empty-sub">同期ルームを作成してURLを共有すると、遠隔地のメンバーともリアルタイムで同じ画面を見られます。</p>
         </div>
 
-        <!-- Result Table (Desktop) & Cards (Mobile) -->
-        <div class="table-wrap hidden" id="resultTableWrap">
-          <table class="result-table">
-            <thead>
-              <tr>
-                <th class="col-idx">候補</th>
-                <th class="col-title">Song Name</th>
-                <th class="col-book">Song Book</th>
-                <th class="col-page">Page</th>
-                <th class="col-year">年</th>
-                <th class="col-composer">Composer</th>
-                <th class="col-note">備考（f:映画 / s:舞台）</th>
-                <th class="col-rank">Rank</th>
-                <th class="col-vote">投票</th>
-                <th class="col-actions">検索 / 操作</th>
-              </tr>
-            </thead>
-            <tbody id="resultTbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Setlist & Request Section (shown only in sync room) -->
-      <section class="card setlist-card hidden" id="setlistSection" aria-labelledby="setlistHeading">
-        <div class="card-header">
-          <div class="card-title-row">
-            <h2 id="setlistHeading">🎼 セットリスト &amp; リクエスト</h2>
-            <span class="result-meta" id="setlistMeta">0 曲</span>
-          </div>
-          <div class="card-header-actions">
-            <button type="button" class="btn btn-outline btn-sm" id="copySetlistBtn" disabled>📝 セトリコピー</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="clearSetlistBtn" disabled>🗑️ 全クリア</button>
-          </div>
-        </div>
-
-        <!-- Request Submission Form -->
-        <form class="request-form" id="requestForm">
-          <div class="request-field request-field-title">
-            <input type="text" id="reqTitle" list="songTitleDatalist" placeholder="やりたい曲名を入力（候補補完・自由入力OK）" autocomplete="off" required />
-            <datalist id="songTitleDatalist"></datalist>
-          </div>
-          <div class="request-field request-field-memo">
-            <input type="text" id="reqMemo" placeholder="Key / メモ（例: Eb, バラード）" maxlength="80" autocomplete="off" />
-          </div>
-          <div class="request-field request-field-user">
-            <input type="text" id="reqUser" placeholder="名前（任意）" maxlength="30" />
-          </div>
-          <button type="submit" class="btn btn-gold request-submit-btn">📨 リクエスト追加</button>
-        </form>
-
-        <!-- Setlist Empty State -->
-        <div class="setlist-empty" id="setlistEmpty">
-          <p>まだセットリストに曲がありません。ルーレット結果の <strong>「➕」</strong> または上のフォームからリクエストを追加できます。</p>
-        </div>
-
-        <!-- Setlist Items -->
-        <ul class="setlist-list hidden" id="setlistList"></ul>
-      </section>
-
-      <!-- Setlist & Request Section (shown only in sync room) -->
-      <section class="card setlist-card hidden" id="setlistSection" aria-labelledby="setlistHeading">
-        <div class="card-header">
-          <div class="card-title-row">
-            <h2 id="setlistHeading">🎼 セットリスト &amp; リクエスト</h2>
-            <span class="result-meta" id="setlistMeta">0 曲</span>
-          </div>
-          <div class="card-header-actions">
-            <button type="button" class="btn btn-outline btn-sm" id="copySetlistBtn" disabled>📝 セトリコピー</button>
-            <button type="button" class="btn btn-ghost btn-sm" id="clearSetlistBtn" disabled>🗑️ 全クリア</button>
-          </div>
-        </div>
-
-        <!-- Request Submission Form -->
-        <form class="request-form" id="requestForm">
-          <div class="request-field request-field-title">
-            <input type="text" id="reqTitle" list="songTitleDatalist" placeholder="やりたい曲名を入力（候補補完・自由入力OK）" autocomplete="off" required />
-            <datalist id="songTitleDatalist"></datalist>
-          </div>
-          <div class="request-field request-field-memo">
-            <input type="text" id="reqMemo" placeholder="Key / メモ（例: Eb, バラード）" maxlength="80" autocomplete="off" />
-          </div>
-          <div class="request-field request-field-user">
-            <input type="text" id="reqUser" placeholder="名前（任意）" maxlength="30" />
-          </div>
-          <button type="submit" class="btn btn-gold request-submit-btn">📨 リクエスト追加</button>
-        </form>
-
-        <!-- Setlist Empty State -->
-        <div class="setlist-empty" id="setlistEmpty">
-          <p>まだセットリストに曲がありません。ルーレット結果の <strong>「➕」</strong> または上のフォームからリクエストを追加できます。</p>
-        </div>
-
-        <!-- Setlist Items -->
-        <ul class="setlist-list hidden" id="setlistList"></ul>
+        <!-- Spacious Song Candidate List -->
+        <ul class="result-list hidden" id="resultList"></ul>
       </section>
     </main>
 
@@ -313,10 +215,68 @@
     </footer>
   </div>
 
+  <!-- Floating Song Detail Popover (shown on hover) -->
+  <div class="song-popover hidden" id="songPopover" role="tooltip"></div>
+
+  <!-- Setlist Floating Action Button (shown only in sync room) -->
+  <button type="button" class="setlist-fab hidden" id="setlistFab" aria-label="セットリストとリクエストを開く">
+    <span class="fab-icon">🎼</span>
+    <span class="fab-label">セトリ</span>
+    <span class="fab-count" id="fabCount">0</span>
+    <span class="fab-unread hidden" id="fabUnread">NEW</span>
+  </button>
+
+  <!-- Setlist & Request Drawer Backdrop & Panel -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="setlist-drawer hidden" id="setlistDrawer" aria-labelledby="setlistHeading" aria-modal="true" role="dialog">
+    <div class="drawer-header">
+      <div class="drawer-title-group">
+        <h2 id="setlistHeading">🎼 セットリスト &amp; リクエスト</h2>
+        <span class="result-meta" id="setlistMeta">0 曲</span>
+      </div>
+      <div class="drawer-header-actions">
+        <button type="button" class="btn btn-outline btn-sm" id="copySetlistBtn" disabled>📝 コピー</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="clearSetlistBtn" disabled>🗑️ クリア</button>
+        <button type="button" class="icon-btn" id="closeDrawerBtn" aria-label="閉じる" title="閉じる">✕</button>
+      </div>
+    </div>
+
+    <!-- Request Submission Form -->
+    <form class="request-form" id="requestForm">
+      <div class="request-field">
+        <input type="text" id="reqTitle" list="songTitleDatalist" placeholder="やりたい曲名を入力（候補補完・自由入力OK）" autocomplete="off" required />
+        <datalist id="songTitleDatalist"></datalist>
+      </div>
+      <div class="request-row-2">
+        <input type="text" id="reqMemo" placeholder="Key / メモ（例: Eb, バラード）" maxlength="80" autocomplete="off" />
+        <input type="text" id="reqUser" placeholder="名前（任意）" maxlength="30" />
+      </div>
+      <button type="submit" class="btn btn-gold request-submit-btn">📨 リクエスト追加</button>
+    </form>
+
+    <div class="drawer-body">
+      <div class="setlist-empty" id="setlistEmpty">
+        <p>まだセットリストに曲がありません。<br />抽選結果の<strong>曲名をクリック</strong>するか、上のフォームからリクエストを追加できます。</p>
+      </div>
+      <ul class="setlist-list hidden" id="setlistList"></ul>
+    </div>
+  </aside>
+
+  <!-- Confirm Add to Setlist Modal -->
+  <div class="modal-backdrop hidden" id="confirmModalBackdrop">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+      <h3 id="confirmModalTitle">セットリストに追加しますか？</h3>
+      <div class="modal-song-preview" id="confirmModalBody"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="confirmCancelBtn">キャンセル</button>
+        <button type="button" class="btn btn-primary" id="confirmAddBtn">🎼 追加する</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
   <script type="module" src="js/app.js"></script>
 </body>
-
 </html>
